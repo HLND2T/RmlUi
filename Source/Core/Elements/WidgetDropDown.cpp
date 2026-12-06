@@ -83,8 +83,8 @@ void WidgetDropDown::OnUpdate()
 			}
 		}
 
-		if (select_option)
-			SetSelection(select_option);
+		if (select_option && !SetSelection(select_option))
+			return;
 
 		selection_dirty = false;
 	}
@@ -271,19 +271,23 @@ void WidgetDropDown::OnValueChange(const String& value)
 			}
 		}
 
-		if (select_option && !select_option->HasAttribute("selected"))
-			SetSelection(select_option);
+		if (select_option && !select_option->HasAttribute("selected") && !SetSelection(select_option))
+			return;
 	}
 
+	// A listener may destroy the select element, and this widget with it.
+	const ObserverPtr<Element> select = parent_element->GetObserverPtr();
 	Dictionary parameters;
 	parameters["value"] = value;
 	parent_element->DispatchEvent(EventId::Change, parameters);
+	if (!select)
+		return;
 
 	value_rml_dirty = true;
 	value_changed_since_last_box_format = true;
 }
 
-void WidgetDropDown::SetSelection(Element* select_option, bool force)
+bool WidgetDropDown::SetSelection(Element* select_option, bool force)
 {
 	const String old_value = parent_element->GetAttribute("value", String());
 	const String new_value = select_option ? select_option->GetAttribute("value", String()) : String();
@@ -310,12 +314,19 @@ void WidgetDropDown::SetSelection(Element* select_option, bool force)
 
 	if (force || newly_selected || (old_value != new_value))
 	{
+		// A 'change' listener may destroy the select element, and this widget with it, which then leaves lock_selection
+		// as it is.
+		const ObserverPtr<Element> select = parent_element->GetObserverPtr();
 		lock_selection = true;
 		parent_element->SetAttribute("value", new_value);
+		if (!select)
+			return false;
+
 		lock_selection = false;
 	}
 
 	value_rml_dirty = true;
+	return true;
 }
 
 void WidgetDropDown::SeekSelection(bool seek_forward)
@@ -429,8 +440,8 @@ void WidgetDropDown::OnChildAdd(Element* element)
 	element->AddEventListener(EventId::Click, this);
 
 	// Select the option if appropriate.
-	if (element->HasAttribute("selected"))
-		SetSelection(element, true);
+	if (element->HasAttribute("selected") && !SetSelection(element, true))
+		return;
 
 	selection_dirty = true;
 	box_layout_dirty = true;
@@ -443,8 +454,8 @@ void WidgetDropDown::OnChildRemove(Element* element)
 
 	element->RemoveEventListener(EventId::Click, this);
 
-	if (element->HasAttribute("selected"))
-		SetSelection(nullptr);
+	if (element->HasAttribute("selected") && !SetSelection(nullptr))
+		return;
 
 	selection_dirty = true;
 	box_layout_dirty = true;
@@ -452,14 +463,27 @@ void WidgetDropDown::OnChildRemove(Element* element)
 
 void WidgetDropDown::AttachScrollEvent()
 {
+	DetachScrollEvent();
+
 	if (ElementDocument* document = parent_element->GetOwnerDocument())
+	{
 		document->AddEventListener(EventId::Scroll, this, true);
+		scroll_event_document = document->GetObserverPtr();
+	}
 }
 
 void WidgetDropDown::DetachScrollEvent()
 {
-	if (ElementDocument* document = parent_element->GetOwnerDocument())
+	if (Element* document = scroll_event_document.get())
 		document->RemoveEventListener(EventId::Scroll, this, true);
+
+	scroll_event_document.reset();
+}
+
+void WidgetDropDown::OnDetach(Element* element)
+{
+	if (element == scroll_event_document.get())
+		scroll_event_document.reset();
 }
 
 void WidgetDropDown::ProcessEvent(Event& event)
@@ -483,11 +507,15 @@ void WidgetDropDown::ProcessEvent(Event& event)
 				{
 					if (!event.GetCurrentElement()->HasAttribute("disabled"))
 					{
-						SetSelection(current_element);
+						if (!SetSelection(current_element))
+							return;
+
 						event.StopPropagation();
 
 						HideSelectBox();
+						// A focus listener may destroy the select element, and this widget with it.
 						parent_element->Focus();
+						return;
 					}
 				}
 			}
@@ -634,7 +662,13 @@ void WidgetDropDown::CancelSelectBox()
 		return;
 
 	if (parent_element->GetAttribute<String>("value", "") != selected_value_on_box_open)
+	{
+		// A 'change' listener may destroy the select element, and this widget with it.
+		const ObserverPtr<Element> select = parent_element->GetObserverPtr();
 		parent_element->SetAttribute("value", selected_value_on_box_open);
+		if (!select)
+			return;
+	}
 
 	HideSelectBox();
 }

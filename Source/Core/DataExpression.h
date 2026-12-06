@@ -2,6 +2,7 @@
 
 #include "../../Include/RmlUi/Core/DataTypes.h"
 #include "../../Include/RmlUi/Core/Header.h"
+#include "../../Include/RmlUi/Core/ObserverPtr.h"
 #include "../../Include/RmlUi/Core/Types.h"
 
 namespace Rml {
@@ -23,10 +24,15 @@ public:
 	bool CallTransform(const String& name, const VariantList& arguments, Variant& out_result);
 	bool EventCallback(const String& name, const VariantList& arguments);
 
+	// Whether an event callback destroyed the element, or the event's target, which ends the event's expression.
+	bool IsEventElementDestroyed() const;
+
 private:
 	DataModel* data_model = nullptr;
 	Element* element = nullptr;
 	Event* event = nullptr;
+	ObserverPtr<Element> event_element;
+	ObserverPtr<Element> event_target;
 };
 
 class DataExpression {

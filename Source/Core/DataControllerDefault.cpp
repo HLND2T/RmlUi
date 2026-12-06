@@ -79,7 +79,7 @@ bool DataControllerEvent::Initialize(DataModel& model, Element* element, const S
 {
 	RMLUI_ASSERT(element);
 
-	expression = MakeUnique<DataExpression>(expression_str);
+	expression = MakeShared<DataExpression>(expression_str);
 	DataExpressionInterface expr_interface(&model, element);
 
 	if (!expression->Parse(expr_interface, true))
@@ -107,9 +107,11 @@ void DataControllerEvent::ProcessEvent(Event& event)
 	if (!element)
 		return;
 
+	// Keep the expression alive while it runs: its callbacks may remove the element, which releases this controller.
+	const SharedPtr<DataExpression> running_expression = expression;
 	DataExpressionInterface expr_interface(element->GetDataModel(), element, &event);
 	Variant unused_value_out;
-	expression->Run(expr_interface, unused_value_out);
+	running_expression->Run(expr_interface, unused_value_out);
 }
 
 void DataControllerEvent::Release()

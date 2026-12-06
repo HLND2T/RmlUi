@@ -125,11 +125,19 @@ void Element::Update(float dp_ratio, Vector2f vp_dimensions)
 	RMLUI_ZoneText(name.c_str(), name.size());
 #endif
 
+	// Listeners of the events sent during the update, such as at the end of an animation, may destroy this element, which
+	// ends its update.
+	const ObserverPtr<Element> self = GetObserverPtr();
+
 	OnUpdate();
+	if (!self)
+		return;
 
 	HandleTransitionProperty();
 	HandleAnimationProperty();
 	AdvanceAnimations();
+	if (!self)
+		return;
 
 	meta->scroll.Update();
 
@@ -140,13 +148,20 @@ void Element::Update(float dp_ratio, Vector2f vp_dimensions)
 	{
 		HandleAnimationProperty();
 		AdvanceAnimations();
+		if (!self)
+			return;
+
 		UpdateProperties(dp_ratio, vp_dimensions);
 	}
 
 	meta->effects.InstanceEffects();
 
 	for (size_t i = 0; i < children.size(); i++)
+	{
 		children[i]->Update(dp_ratio, vp_dimensions);
+		if (!self)
+			return;
+	}
 
 	if (!animations.empty() && IsVisible(true))
 	{
@@ -2883,7 +2898,9 @@ void Element::AdvanceAnimations()
 		// Need to erase elements before submitting event, as iterators might be invalidated when calling external code.
 		animations.erase(it_completed, animations.end());
 
-		for (size_t i = 0; i < dictionary_list.size(); i++)
+		// A listener may destroy this element, which then sends no more events.
+		const ObserverPtr<Element> self = GetObserverPtr();
+		for (size_t i = 0; i < dictionary_list.size() && self; i++)
 			DispatchEvent(is_transition[i] ? EventId::Transitionend : EventId::Animationend, dictionary_list[i]);
 	}
 }

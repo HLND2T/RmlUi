@@ -296,8 +296,15 @@ ElementDocument* Context::LoadDocument(Stream* stream)
 	// need to initalize things before running an update. The drawback is that computed
 	// values and layouting are not performed yet, resulting in default values when
 	// querying such information in the event handler.
+	// A plugin or listener may close the document and update the context, which releases the document.
+	const ObserverPtr<Element> document_observer = document->GetObserverPtr();
 	PluginRegistry::NotifyDocumentLoad(document);
+	if (!document_observer)
+		return nullptr;
+
 	document->DispatchEvent(EventId::Load, Dictionary());
+	if (!document_observer)
+		return nullptr;
 
 	// Data models are updated after the 'load' event so that the user has a chance to change
 	// any data variables first. We do not clear dirty variables here, since users may need to
@@ -334,14 +341,27 @@ void Context::UnloadDocument(ElementDocument* _document)
 
 	ElementDocument* document = _document;
 
+	// Ignore a document already being unloaded, such as one closed again by a listener of its 'unload' event.
+	if (IsUnloading(document))
+		return;
+
 	if (document->GetParentNode() == root.get())
 	{
-		// Dispatch the unload notifications.
+		// Dispatch the unload notifications. A listener may also remove and destroy the document itself.
+		const ObserverPtr<Element> document_observer = document->GetObserverPtr();
+		unloading_documents.push_back(document);
 		document->DispatchEvent(EventId::Unload, Dictionary());
-		PluginRegistry::NotifyDocumentUnload(document);
 
-		// Move document to a temporary location to be released later.
-		unloaded_documents.push_back(root->RemoveChild(document));
+		if (document_observer)
+		{
+			PluginRegistry::NotifyDocumentUnload(document);
+
+			// Move document to a temporary location to be released later.
+			if (ElementPtr unloaded_document = root->RemoveChild(document))
+				unloaded_documents.push_back(std::move(unloaded_document));
+		}
+
+		unloading_documents.erase(std::find(unloading_documents.begin(), unloading_documents.end(), document));
 	}
 
 	// Remove the item from the focus history.
@@ -378,11 +398,30 @@ void Context::UnloadDocument(ElementDocument* _document)
 	UpdateHoverChain(mouse_position);
 }
 
+bool Context::IsUnloading(ElementDocument* document) const
+{
+	return std::find(unloading_documents.begin(), unloading_documents.end(), document) != unloading_documents.end();
+}
+
 void Context::UnloadAllDocuments()
 {
-	// Unload all children.
-	while (root->GetNumChildren(true) > 0)
-		UnloadDocument(root->GetChild(0)->GetOwnerDocument());
+	// Unload all children. Those already being unloaded are left to finish their unload. The listeners may reorder the
+	// children, so they are searched again after each unload.
+	for (;;)
+	{
+		ElementDocument* document = nullptr;
+		for (int i = 0; i < root->GetNumChildren(true) && !document; i++)
+		{
+			ElementDocument* child = root->GetChild(i)->GetOwnerDocument();
+			if (!IsUnloading(child))
+				document = child;
+		}
+
+		if (!document)
+			break;
+
+		UnloadDocument(document);
+	}
 
 	// The element lists may point to elements that are getting removed.
 	active_chain.clear();
@@ -715,7 +754,8 @@ bool Context::ProcessMouseButtonDown(int button_index, int key_modifier_state)
 		scroll_parameters["autoscroll"] = true;
 
 		// Dispatch a mouse scroll event, this gives elements an opportunity to block autoscroll from being initialized.
-		if (hover->DispatchEvent(EventId::Mousescroll, scroll_parameters))
+		// A listener may remove the hovered element, so check it again.
+		if (hover->DispatchEvent(EventId::Mousescroll, scroll_parameters) && hover)
 			scroll_controller->ActivateAutoscroll(hover->GetClosestScrollableContainer(), mouse_position);
 	}
 
@@ -762,6 +802,8 @@ bool Context::ProcessMouseButtonUp(int button_index, int key_modifier_state)
 					if (drag_verbose)
 					{
 						drag_hover->DispatchEvent(EventId::Dragdrop, drag_parameters);
+						// The listeners may also have removed the dragged element, named in the parameters.
+						GenerateDragEventParameters(drag_parameters);
 						// User may have removed the element, do an extra check.
 						if (drag_hover)
 							drag_hover->DispatchEvent(EventId::Dragout, drag_parameters);
@@ -823,6 +865,13 @@ bool Context::ProcessMouseWheel(Vector2f wheel_delta, int key_modifier_state)
 	// Dispatch a mouse scroll event, this gives elements an opportunity to block scrolling from being performed.
 	if (!hover->DispatchEvent(EventId::Mousescroll, scroll_parameters))
 		return false;
+
+	// A listener may have removed the hovered element, leaving nothing to scroll.
+	if (!hover)
+	{
+		scroll_controller->Reset();
+		return true;
+	}
 
 	const float unit_scroll_length = UNIT_SCROLL_LENGTH * density_independent_pixel_ratio;
 	const Vector2f scroll_length = wheel_delta * unit_scroll_length;
@@ -1115,38 +1164,35 @@ bool Context::RemoveDataModel(const String& name)
 
 void Context::OnElementDetach(Element* element)
 {
-	auto it_hover = hover_chain.find(element);
-	if (it_hover != hover_chain.end())
+	if (hover_chain.count(element) != 0)
 	{
 		Dictionary parameters;
 		GenerateMouseEventParameters(parameters, -1);
 		element->DispatchEvent(EventId::Mouseout, parameters);
 
-		hover_chain.erase(it_hover);
-
-		if (hover == element)
-			hover = nullptr;
+		// The listeners may have changed the chain.
+		hover_chain.erase(element);
 	}
 
 	auto it_active = std::find(active_chain.begin(), active_chain.end(), element);
 	if (it_active != active_chain.end())
-	{
 		active_chain.erase(it_active);
 
-		if (active == element)
-			active = nullptr;
-	}
+	// These are set before their chains are built and their events are sent, so they may point to an element outside of
+	// the chains.
+	if (hover == element)
+		hover = nullptr;
+	if (active == element)
+		active = nullptr;
+	if (last_click_element == element)
+		last_click_element = nullptr;
 
 	if (drag)
 	{
-		auto it = drag_hover_chain.find(element);
-		if (it != drag_hover_chain.end())
-		{
-			drag_hover_chain.erase(it);
+		drag_hover_chain.erase(element);
 
-			if (drag_hover == element)
-				drag_hover = nullptr;
-		}
+		if (drag_hover == element)
+			drag_hover = nullptr;
 
 		if (drag == element)
 		{
@@ -1184,6 +1230,71 @@ void Context::OnElementDetach(Element* element)
 			touch_it = touch_states.erase(touch_it);
 		else
 			++touch_it;
+	}
+}
+
+using ElementObserverList = Vector<ObserverPtr<Element>>;
+
+class ElementObserverListBackInserter {
+public:
+	using iterator_category = std::output_iterator_tag;
+	using value_type = void;
+	using difference_type = void;
+	using pointer = void;
+	using reference = void;
+	using container_type = ElementObserverList;
+
+	ElementObserverListBackInserter(ElementObserverList& elements) : elements(&elements) {}
+	ElementObserverListBackInserter& operator=(Element* element)
+	{
+		elements->push_back(element->GetObserverPtr());
+		return *this;
+	}
+	ElementObserverListBackInserter& operator*() { return *this; }
+	ElementObserverListBackInserter& operator++() { return *this; }
+	ElementObserverListBackInserter& operator++(int) { return *this; }
+
+private:
+	ElementObserverList* elements;
+};
+
+// Returns observers of the elements, which the listeners of events sent to them may remove.
+static ElementObserverList GetObserverList(const SmallOrderedSet<Element*>& elements)
+{
+	ElementObserverList observers;
+	std::copy(elements.begin(), elements.end(), ElementObserverListBackInserter(observers));
+	return observers;
+}
+
+// Returns observers of the elements in old_items that don't appear in new_items. Taken before any of the events is sent,
+// since a listener of one may destroy the element of another.
+static ElementObserverList GetDifferenceObserverList(const SmallOrderedSet<Element*>& old_items, const SmallOrderedSet<Element*>& new_items)
+{
+	ElementObserverList observers;
+	std::set_difference(old_items.begin(), old_items.end(), new_items.begin(), new_items.end(), ElementObserverListBackInserter(observers));
+	return observers;
+}
+
+// Sends the event to the observed elements that still exist, except those in the chain given, which a nested update
+// made by a listener has already entered.
+static void SendEvents(const ElementObserverList& elements, EventId id, const Dictionary& parameters,
+	const SmallOrderedSet<Element*>* entered_elements = nullptr)
+{
+	for (const ObserverPtr<Element>& element : elements)
+	{
+		if (element && !(entered_elements && entered_elements->count(element.get()) != 0))
+			element->DispatchEvent(id, parameters);
+	}
+}
+
+// Resets the elements to those observed that are still in the context: the root, or elements of its documents.
+static void ResetToElementsInContext(SmallOrderedSet<Element*>& elements, const ElementObserverList& observers, Context* context)
+{
+	elements.clear();
+	for (const ObserverPtr<Element>& element : observers)
+	{
+		if (element && (element.get() == context->GetRootElement() || element->GetContext() == context))
+			elements.insert(element.get());
 	}
 }
 
@@ -1225,14 +1336,20 @@ bool Context::OnFocusChange(Element* new_focus, bool focus_visible)
 		element = element->GetParentNode();
 	}
 
-	// Send out blur/focus events.
+	// Send out blur/focus events. A listener may remove the new focus, which then does not take the focus.
+	const ObserverPtr<Element> new_focus_observer = new_focus->GetObserverPtr();
+	const ElementObserverList blurred_elements = GetDifferenceObserverList(old_chain, new_chain);
+	const ElementObserverList focused_elements = GetDifferenceObserverList(new_chain, old_chain);
 	Dictionary parameters;
-	SendEvents(old_chain, new_chain, EventId::Blur, parameters);
+	SendEvents(blurred_elements, EventId::Blur, parameters);
 
 	if (focus_visible)
 		parameters["focus_visible"] = true;
 
-	SendEvents(new_chain, old_chain, EventId::Focus, parameters);
+	SendEvents(focused_elements, EventId::Focus, parameters);
+
+	if (!new_focus_observer || new_focus->GetContext() != this)
+		return false;
 
 	focus = new_focus;
 
@@ -1297,14 +1414,16 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
 				drag->DispatchEvent(EventId::Dragstart, drag_start_parameters);
 				drag_started = true;
 
-				if (drag->GetComputedValues().drag() == Style::Drag::Clone)
+				// A listener removing the dragged element cancels the drag.
+				if (drag && drag->GetComputedValues().drag() == Style::Drag::Clone)
 				{
 					// Clone the element and attach it to the mouse cursor.
 					CreateDragClone(drag);
 				}
 			}
 
-			drag->DispatchEvent(EventId::Drag, drag_parameters);
+			if (drag)
+				drag->DispatchEvent(EventId::Drag, drag_parameters);
 		}
 	}
 
@@ -1337,9 +1456,13 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
 		element = element->GetParentNode();
 	}
 
-	// Send mouseout / mouseover events.
-	SendEvents(hover_chain, new_hover_chain, EventId::Mouseout, parameters);
-	SendEvents(new_hover_chain, hover_chain, EventId::Mouseover, parameters);
+	// Send mouseout / mouseover events. Their listeners, and those of the drag events below, may remove elements of the
+	// new chain, which then do not enter it.
+	const ElementObserverList new_hover_observers = GetObserverList(new_hover_chain);
+	const ElementObserverList mouseout_elements = GetDifferenceObserverList(hover_chain, new_hover_chain);
+	const ElementObserverList mouseover_elements = GetDifferenceObserverList(new_hover_chain, hover_chain);
+	SendEvents(mouseout_elements, EventId::Mouseout, parameters);
+	SendEvents(mouseover_elements, EventId::Mouseover, parameters, &hover_chain);
 
 	// Send out drag events.
 	if (drag && mouse_active)
@@ -1356,13 +1479,29 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
 
 		if (drag_started && drag_verbose)
 		{
-			// Send out ondragover and ondragout events as appropriate.
-			SendEvents(drag_hover_chain, new_drag_hover_chain, EventId::Dragout, drag_parameters);
-			SendEvents(new_drag_hover_chain, drag_hover_chain, EventId::Dragover, drag_parameters);
+			// Send out ondragover and ondragout events as appropriate. A listener removing the dragged element cancels
+			// the drag, which clears the drag hover state.
+			const ElementObserverList new_drag_hover_observers = GetObserverList(new_drag_hover_chain);
+			const ElementObserverList dragout_elements = GetDifferenceObserverList(drag_hover_chain, new_drag_hover_chain);
+			const ElementObserverList dragover_elements = GetDifferenceObserverList(new_drag_hover_chain, drag_hover_chain);
+			SendEvents(dragout_elements, EventId::Dragout, drag_parameters);
+			if (drag)
+				SendEvents(dragover_elements, EventId::Dragover, drag_parameters, &drag_hover_chain);
+
+			ResetToElementsInContext(new_drag_hover_chain, new_drag_hover_observers, this);
+
+			if (drag_hover && new_drag_hover_chain.count(drag_hover) == 0)
+				drag_hover = nullptr;
 		}
 
-		drag_hover_chain.swap(new_drag_hover_chain);
+		if (drag)
+			drag_hover_chain.swap(new_drag_hover_chain);
 	}
+
+	ResetToElementsInContext(new_hover_chain, new_hover_observers, this);
+
+	if (hover && new_hover_chain.count(hover) == 0)
+		hover = nullptr;
 
 	// Swap the new chain in.
 	hover_chain.swap(new_hover_chain);
@@ -1565,43 +1704,6 @@ void Context::ReleaseUnloadedDocuments()
 		for (size_t i = 0; i < documents.size(); ++i)
 			documents[i]->GetEventDispatcher()->DetachAllEvents();
 		documents.clear();
-	}
-}
-
-using ElementObserverList = Vector<ObserverPtr<Element>>;
-
-class ElementObserverListBackInserter {
-public:
-	using iterator_category = std::output_iterator_tag;
-	using value_type = void;
-	using difference_type = void;
-	using pointer = void;
-	using reference = void;
-	using container_type = ElementObserverList;
-
-	ElementObserverListBackInserter(ElementObserverList& elements) : elements(&elements) {}
-	ElementObserverListBackInserter& operator=(Element* element)
-	{
-		elements->push_back(element->GetObserverPtr());
-		return *this;
-	}
-	ElementObserverListBackInserter& operator*() { return *this; }
-	ElementObserverListBackInserter& operator++() { return *this; }
-	ElementObserverListBackInserter& operator++(int) { return *this; }
-
-private:
-	ElementObserverList* elements;
-};
-
-void Context::SendEvents(const ElementSet& old_items, const ElementSet& new_items, EventId id, const Dictionary& parameters)
-{
-	// We put our elements in observer pointers in case some of them are deleted during dispatch.
-	ElementObserverList elements;
-	std::set_difference(old_items.begin(), old_items.end(), new_items.begin(), new_items.end(), ElementObserverListBackInserter(elements));
-	for (auto& element : elements)
-	{
-		if (element)
-			element->DispatchEvent(id, parameters);
 	}
 }
 

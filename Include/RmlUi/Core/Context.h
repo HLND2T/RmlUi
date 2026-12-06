@@ -320,6 +320,7 @@ private:
 
 	// Documents that have been unloaded from the context but not yet released.
 	OwnedElementList unloaded_documents;
+
 	// Documents whose 'unload' event is being dispatched.
 	ElementList unloading_documents;
 
@@ -440,8 +441,8 @@ private:
 	// Cancel processing a touch for this context.
 	bool ProcessTouchCancel(const Touch& touch);
 
-	// Sends the specified event to all elements in new_items that don't appear in old_items.
-	static void SendEvents(const ElementSet& old_items, const ElementSet& new_items, EventId id, const Dictionary& parameters);
+	// Whether the document's 'unload' event is being dispatched.
+	bool IsUnloading(ElementDocument* document) const;
 
 	friend class Rml::Element;
 };

@@ -314,6 +314,8 @@ bool WidgetDropDown::SetSelection(Element* select_option, bool force)
 
 	if (force || newly_selected || (old_value != new_value))
 	{
+		// A 'change' listener may destroy the select element, and this widget with it, which then leaves lock_selection
+		// as it is.
 		const ObserverPtr<Element> select = parent_element->GetObserverPtr();
 		lock_selection = true;
 		parent_element->SetAttribute("value", new_value);
@@ -461,14 +463,27 @@ void WidgetDropDown::OnChildRemove(Element* element)
 
 void WidgetDropDown::AttachScrollEvent()
 {
+	DetachScrollEvent();
+
 	if (ElementDocument* document = parent_element->GetOwnerDocument())
+	{
 		document->AddEventListener(EventId::Scroll, this, true);
+		scroll_event_document = document->GetObserverPtr();
+	}
 }
 
 void WidgetDropDown::DetachScrollEvent()
 {
-	if (ElementDocument* document = parent_element->GetOwnerDocument())
+	if (Element* document = scroll_event_document.get())
 		document->RemoveEventListener(EventId::Scroll, this, true);
+
+	scroll_event_document.reset();
+}
+
+void WidgetDropDown::OnDetach(Element* element)
+{
+	if (element == scroll_event_document.get())
+		scroll_event_document.reset();
 }
 
 void WidgetDropDown::ProcessEvent(Event& event)
@@ -498,7 +513,9 @@ void WidgetDropDown::ProcessEvent(Event& event)
 						event.StopPropagation();
 
 						HideSelectBox();
+						// A focus listener may destroy the select element, and this widget with it.
 						parent_element->Focus();
+						return;
 					}
 				}
 			}

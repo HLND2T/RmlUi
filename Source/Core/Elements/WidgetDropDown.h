@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../../Include/RmlUi/Core/EventListener.h"
+#include "../../../Include/RmlUi/Core/ObserverPtr.h"
 
 namespace Rml {
 
@@ -28,7 +29,8 @@ public:
 	/// Sets the option element as the new selection.
 	/// @param[in] option_element The option element to select.
 	/// @param[in] force Forces the new selection, even if the widget believes the selection to not have changed.
-	/// @return False if a 'change' listener destroyed the select element, and this widget with it.
+	/// @return True, or false if a 'change' listener destroyed the select element, and this widget with it; the caller must
+	/// then no longer use the widget.
 	bool SetSelection(Element* option_element, bool force = false);
 	/// Seek to the next or previous valid (visible and not disabled) option.
 	/// @param[in] seek_forward True to select the next valid option, false to select the previous valid option.
@@ -70,6 +72,8 @@ public:
 
 	/// Processes the incoming event.
 	void ProcessEvent(Event& event) override;
+	/// Forgets the document listened to for scrolling once it detaches this widget, such as when it is destroyed.
+	void OnDetach(Element* element) override;
 
 	/// Shows the selection box.
 	void ShowSelectBox();
@@ -93,6 +97,9 @@ private:
 	Element* value_element;
 
 	String selected_value_on_box_open;
+
+	// The document listened to for scrolling, which the select element may have left by the time the listener is removed.
+	ObserverPtr<Element> scroll_event_document;
 
 	bool lock_selection = false;
 	bool selection_dirty = false;

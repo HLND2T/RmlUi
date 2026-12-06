@@ -25,7 +25,7 @@ public:
 	bool EventCallback(const String& name, const VariantList& arguments);
 
 	// Whether an event callback destroyed the element, or the event's target, which ends the event's expression.
-	bool IsEventOver() const;
+	bool IsEventElementDestroyed() const;
 
 private:
 	DataModel* data_model = nullptr;

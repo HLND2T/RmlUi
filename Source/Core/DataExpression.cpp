@@ -919,8 +919,8 @@ public:
 				break;
 			}
 
-			// The program belongs to the element's controller, which is destroyed with the element.
-			if (expression_interface.IsEventOver())
+			// Stop once a callback destroys the element or the event's target, which ends the event.
+			if (expression_interface.IsEventElementDestroyed())
 				break;
 
 			i = next_instruction;
@@ -1227,7 +1227,7 @@ bool DataExpressionInterface::EventCallback(const String& name, const VariantLis
 	return true;
 }
 
-bool DataExpressionInterface::IsEventOver() const
+bool DataExpressionInterface::IsEventElementDestroyed() const
 {
 	return element && event && (!event_element || !event_target);
 }

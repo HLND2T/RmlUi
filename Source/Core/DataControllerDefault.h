@@ -46,7 +46,8 @@ protected:
 
 private:
 	EventId id = EventId::Invalid;
-	DataExpressionPtr expression;
+	// Shared with a running expression, which a callback may outlive this controller by removing its element.
+	SharedPtr<DataExpression> expression;
 };
 
 } // namespace Rml

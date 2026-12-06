@@ -50,6 +50,15 @@ static const String document_rml = R"(
 </rml>
 )";
 
+static const String basic_document_rml = R"(
+<rml>
+<head>
+	<title>Test</title>
+</head>
+<body/>
+</rml>
+)";
+
 static const String select_document_rml = R"(
 <rml>
 <head>
@@ -199,6 +208,62 @@ TEST_CASE("removed_element.mouseover")
 	UpdateAndRender(context);
 
 	document->Close();
+	TestsShell::ShutdownShell();
+}
+
+TEST_CASE("removed_element.nested_hover_update")
+{
+	Context* context = TestsShell::GetContext();
+	REQUIRE(context);
+
+	ElementDocument* document = context->LoadDocumentFromMemory(document_rml);
+	REQUIRE(document);
+	document->Show();
+	ElementDocument* other_document = context->LoadDocumentFromMemory(basic_document_rml);
+	REQUIRE(other_document);
+	UpdateAndRender(context);
+
+	// Closing a document updates the hover chain, nested in the update that sends 'mouseout'. The element entered by
+	// the nested update is not entered again.
+	Element* target = document->GetElementById("target");
+	FunctionListener close([other_document](Event&) { other_document->Close(); });
+	FunctionListener mouseover([](Event&) {});
+	document->GetElementById("source")->AddEventListener(EventId::Mouseout, &close);
+	target->AddEventListener(EventId::Mouseover, &mouseover);
+
+	context->ProcessMouseMove(source_x, source_y, 0);
+	context->ProcessMouseMove(target_x, target_y, 0);
+	CHECK(close.num_events > 0);
+	CHECK(mouseover.num_events == 1);
+	UpdateAndRender(context);
+
+	document->Close();
+	TestsShell::ShutdownShell();
+}
+
+TEST_CASE("removed_element.mousedown")
+{
+	Context* context = TestsShell::GetContext();
+	REQUIRE(context);
+
+	ElementDocument* document = context->LoadDocumentFromMemory(document_rml);
+	REQUIRE(document);
+	document->Show();
+	UpdateAndRender(context);
+
+	// The pressed element, removed before it enters the active chain, is no longer the active element.
+	Element* container = document->GetElementById("container");
+	FunctionListener remove([container](Event&) { container->SetInnerRML(""); });
+	document->GetElementById("target")->AddEventListener(EventId::Mousedown, &remove);
+
+	context->ProcessMouseMove(target_x, target_y, 0);
+	context->ProcessMouseButtonDown(left_button, 0);
+	CHECK(remove.num_events == 1);
+
+	document->Close();
+	UpdateAndRender(context);
+	context->ProcessMouseButtonUp(left_button, 0);
+
 	TestsShell::ShutdownShell();
 }
 
@@ -381,25 +446,23 @@ TEST_CASE("removed_element.animationend")
 	target->Animate("opacity", Property(0.f, Unit::NUMBER), duration);
 	target->Animate("width", Property(0.f, Unit::PX), duration);
 
+	// The listener outlives the target, which keeps it if the animations do not end.
+	Element* removed_parent = nullptr;
+	FunctionListener remove([&removed_parent](Event&) { removed_parent->SetInnerRML(""); });
+	target->AddEventListener(EventId::Animationend, &remove);
+
 	SUBCASE("target")
 	{
-		FunctionListener remove([container](Event&) { container->SetInnerRML(""); });
-		target->AddEventListener(EventId::Animationend, &remove);
-
-		system_interface->SetManualTime(after_end);
-		UpdateAndRender(context);
-		CHECK(remove.num_events == 1);
+		removed_parent = container;
 	}
 	SUBCASE("parent")
 	{
-		Element* body = document;
-		FunctionListener remove([body](Event&) { body->SetInnerRML(""); });
-		target->AddEventListener(EventId::Animationend, &remove);
-
-		system_interface->SetManualTime(after_end);
-		UpdateAndRender(context);
-		CHECK(remove.num_events == 1);
+		removed_parent = document;
 	}
+
+	system_interface->SetManualTime(after_end);
+	UpdateAndRender(context);
+	CHECK(remove.num_events == 1);
 
 	UpdateAndRender(context);
 	system_interface->SetManualTime(0.0);

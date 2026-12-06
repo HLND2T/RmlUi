@@ -405,15 +405,22 @@ bool Context::IsUnloading(ElementDocument* document) const
 
 void Context::UnloadAllDocuments()
 {
-	// Unload all children. Those already being unloaded are left to finish their unload.
-	int num_unloading = 0;
-	while (root->GetNumChildren(true) > num_unloading)
+	// Unload all children. Those already being unloaded are left to finish their unload. The listeners may reorder the
+	// children, so they are searched again after each unload.
+	for (;;)
 	{
-		ElementDocument* document = root->GetChild(num_unloading)->GetOwnerDocument();
-		if (IsUnloading(document))
-			num_unloading++;
-		else
-			UnloadDocument(document);
+		ElementDocument* document = nullptr;
+		for (int i = 0; i < root->GetNumChildren(true) && !document; i++)
+		{
+			ElementDocument* child = root->GetChild(i)->GetOwnerDocument();
+			if (!IsUnloading(child))
+				document = child;
+		}
+
+		if (!document)
+			break;
+
+		UnloadDocument(document);
 	}
 
 	// The element lists may point to elements that are getting removed.
@@ -1165,30 +1172,27 @@ void Context::OnElementDetach(Element* element)
 
 		// The listeners may have changed the chain.
 		hover_chain.erase(element);
-
-		if (hover == element)
-			hover = nullptr;
 	}
 
 	auto it_active = std::find(active_chain.begin(), active_chain.end(), element);
 	if (it_active != active_chain.end())
-	{
 		active_chain.erase(it_active);
 
-		if (active == element)
-			active = nullptr;
-	}
+	// These are set before their chains are built and their events are sent, so they may point to an element outside of
+	// the chains.
+	if (hover == element)
+		hover = nullptr;
+	if (active == element)
+		active = nullptr;
+	if (last_click_element == element)
+		last_click_element = nullptr;
 
 	if (drag)
 	{
-		auto it = drag_hover_chain.find(element);
-		if (it != drag_hover_chain.end())
-		{
-			drag_hover_chain.erase(it);
+		drag_hover_chain.erase(element);
 
-			if (drag_hover == element)
-				drag_hover = nullptr;
-		}
+		if (drag_hover == element)
+			drag_hover = nullptr;
 
 		if (drag == element)
 		{
@@ -1271,12 +1275,14 @@ static ElementObserverList GetDifferenceObserverList(const SmallOrderedSet<Eleme
 	return observers;
 }
 
-// Sends the event to the observed elements that still exist.
-static void SendEvents(const ElementObserverList& elements, EventId id, const Dictionary& parameters)
+// Sends the event to the observed elements that still exist, except those in the chain given, which a nested update
+// made by a listener has already entered.
+static void SendEvents(const ElementObserverList& elements, EventId id, const Dictionary& parameters,
+	const SmallOrderedSet<Element*>* entered_elements = nullptr)
 {
 	for (const ObserverPtr<Element>& element : elements)
 	{
-		if (element)
+		if (element && !(entered_elements && entered_elements->count(element.get()) != 0))
 			element->DispatchEvent(id, parameters);
 	}
 }
@@ -1456,7 +1462,7 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
 	const ElementObserverList mouseout_elements = GetDifferenceObserverList(hover_chain, new_hover_chain);
 	const ElementObserverList mouseover_elements = GetDifferenceObserverList(new_hover_chain, hover_chain);
 	SendEvents(mouseout_elements, EventId::Mouseout, parameters);
-	SendEvents(mouseover_elements, EventId::Mouseover, parameters);
+	SendEvents(mouseover_elements, EventId::Mouseover, parameters, &hover_chain);
 
 	// Send out drag events.
 	if (drag && mouse_active)
@@ -1480,7 +1486,7 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
 			const ElementObserverList dragover_elements = GetDifferenceObserverList(new_drag_hover_chain, drag_hover_chain);
 			SendEvents(dragout_elements, EventId::Dragout, drag_parameters);
 			if (drag)
-				SendEvents(dragover_elements, EventId::Dragover, drag_parameters);
+				SendEvents(dragover_elements, EventId::Dragover, drag_parameters, &drag_hover_chain);
 
 			ResetToElementsInContext(new_drag_hover_chain, new_drag_hover_observers, this);
 

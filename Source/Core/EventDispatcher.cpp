@@ -142,11 +142,18 @@ bool EventDispatcher::DispatchEvent(Element* target_element, const EventId id, c
 	if (!event)
 		return false;
 
+	// A listener may destroy the target element, e.g. by replacing its parent's content. The event refers to the target, so
+	// the event ends there: no later listener or default action receives the destroyed element.
+	const ObserverPtr<Element> target = target_element->GetObserverPtr();
+
 	auto previous_sort_value = std::numeric_limits<int>::max();
 
 	// Process the event in each listener.
 	for (const auto& listener_desc : listeners)
 	{
+		if (!target)
+			break;
+
 		Element* element = listener_desc.element.get();
 		EventListener* listener = listener_desc.listener.get();
 
@@ -173,7 +180,7 @@ bool EventDispatcher::DispatchEvent(Element* target_element, const EventId id, c
 	// Process the default actions.
 	for (auto& element_ptr : default_action_elements)
 	{
-		if (!event->IsPropagating())
+		if (!event->IsPropagating() || !target)
 			break;
 
 		if (Element* element = element_ptr.get())

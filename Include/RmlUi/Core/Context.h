@@ -320,6 +320,8 @@ private:
 
 	// Documents that have been unloaded from the context but not yet released.
 	OwnedElementList unloaded_documents;
+	// Documents whose 'unload' event is being dispatched.
+	ElementList unloading_documents;
 
 	// Root of the element tree.
 	ElementPtr root;

@@ -28,7 +28,8 @@ public:
 	/// Sets the option element as the new selection.
 	/// @param[in] option_element The option element to select.
 	/// @param[in] force Forces the new selection, even if the widget believes the selection to not have changed.
-	void SetSelection(Element* option_element, bool force = false);
+	/// @return False if a 'change' listener destroyed the select element, and this widget with it.
+	bool SetSelection(Element* option_element, bool force = false);
 	/// Seek to the next or previous valid (visible and not disabled) option.
 	/// @param[in] seek_forward True to select the next valid option, false to select the previous valid option.
 	void SeekSelection(bool seek_forward = true);

@@ -1,5 +1,6 @@
 #include "DataExpression.h"
 #include "../../Include/RmlUi/Core/DataModelHandle.h"
+#include "../../Include/RmlUi/Core/Element.h"
 #include "../../Include/RmlUi/Core/Event.h"
 #include "../../Include/RmlUi/Core/Variant.h"
 #include "DataModel.h"
@@ -917,6 +918,11 @@ public:
 				success = false;
 				break;
 			}
+
+			// The program belongs to the element's controller, which is destroyed with the element.
+			if (expression_interface.IsEventOver())
+				break;
+
 			i = next_instruction;
 		}
 
@@ -1156,7 +1162,13 @@ StringList DataExpression::GetVariableNameList() const
 
 DataExpressionInterface::DataExpressionInterface(DataModel* data_model, Element* element, Event* event) :
 	data_model(data_model), element(element), event(event)
-{}
+{
+	if (element && event && event->GetTargetElement())
+	{
+		event_element = element->GetObserverPtr();
+		event_target = event->GetTargetElement()->GetObserverPtr();
+	}
+}
 
 DataAddress DataExpressionInterface::ParseAddress(const String& address_str) const
 {
@@ -1213,6 +1225,11 @@ bool DataExpressionInterface::EventCallback(const String& name, const VariantLis
 	DataModelHandle handle(data_model);
 	func->operator()(handle, *event, arguments);
 	return true;
+}
+
+bool DataExpressionInterface::IsEventOver() const
+{
+	return element && event && (!event_element || !event_target);
 }
 
 } // namespace Rml

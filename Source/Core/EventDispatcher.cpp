@@ -137,14 +137,14 @@ bool EventDispatcher::DispatchEvent(Element* target_element, const EventId id, c
 	// Use stable_sort so that the order of the listeners in a given element is maintained.
 	std::stable_sort(listeners.begin(), listeners.end());
 
+	// A listener, or an event instancer, may destroy the target element, e.g. by replacing its parent's content. The event refers
+	// to the target, so the event ends there: no later listener or default action receives the destroyed element.
+	const ObserverPtr<Element> target = target_element->GetObserverPtr();
+
 	// Instance event
 	EventPtr event = Factory::InstanceEvent(target_element, id, type, parameters, interruptible);
 	if (!event)
 		return false;
-
-	// A listener may destroy the target element, e.g. by replacing its parent's content. The event refers to the target, so
-	// the event ends there: no later listener or default action receives the destroyed element.
-	const ObserverPtr<Element> target = target_element->GetObserverPtr();
 
 	auto previous_sort_value = std::numeric_limits<int>::max();
 

@@ -403,6 +403,36 @@ bool Context::IsUnloading(ElementDocument* document) const
 	return std::find(unloading_documents.begin(), unloading_documents.end(), document) != unloading_documents.end();
 }
 
+void Context::EndDocumentDrag(ElementDocument* document)
+{
+	if (!drag || drag->GetOwnerDocument() != document)
+		return;
+
+	// A drag that has started ends as on the button's release, without the drop: the listeners may remove the dragged
+	// element, which clears the drag state, so it is checked after each event.
+	if (drag_started)
+	{
+		Dictionary drag_parameters;
+		GenerateMouseEventParameters(drag_parameters);
+		GenerateDragEventParameters(drag_parameters);
+
+		if (drag_hover && drag_verbose)
+		{
+			drag_hover->DispatchEvent(EventId::Dragout, drag_parameters);
+			GenerateDragEventParameters(drag_parameters);
+		}
+
+		if (drag)
+			drag->DispatchEvent(EventId::Dragend, drag_parameters);
+
+		ReleaseDragClone();
+	}
+
+	drag = nullptr;
+	drag_hover = nullptr;
+	drag_hover_chain.clear();
+}
+
 void Context::UnloadAllDocuments()
 {
 	// Unload all children. Those already being unloaded are left to finish their unload. The listeners may reorder the

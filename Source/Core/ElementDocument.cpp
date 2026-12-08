@@ -416,6 +416,7 @@ void ElementDocument::Hide()
 
 	if (context)
 	{
+		context->EndDocumentDrag(this);
 		context->UnfocusDocument(this);
 	}
 }

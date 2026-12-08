@@ -444,7 +444,11 @@ private:
 	// Whether the document's 'unload' event is being dispatched.
 	bool IsUnloading(ElementDocument* document) const;
 
+	// Ends the drag of an element of the document, which is being hidden: the drag events no longer reach it.
+	void EndDocumentDrag(ElementDocument* document);
+
 	friend class Rml::Element;
+	friend class Rml::ElementDocument;
 };
 
 } // namespace Rml

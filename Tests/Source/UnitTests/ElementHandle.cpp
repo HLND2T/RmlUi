@@ -3,6 +3,7 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Event.h>
+#include <RmlUi/Core/EventListener.h>
 #include <doctest.h>
 
 using namespace Rml;
@@ -388,6 +389,120 @@ TEST_CASE("ElementHandle")
 
 	TestsShell::RenderLoop();
 
+	document->Close();
+	TestsShell::ShutdownShell();
+}
+
+static const char* document_hidden_handle_rml = R"(
+<rml>
+<head>
+	<title>Hidden Handle Test</title>
+	<link type="text/rcss" href="/assets/rml.rcss"/>
+	<style>
+body {
+	left: 0;
+	top: 0;
+	width: 500px;
+	height: 500px;
+}
+#target {
+	position: absolute;
+	left: 100px;
+	top: 100px;
+	width: 100px;
+	height: 100px;
+}
+#handle {
+	display: block;
+	width: 100px;
+	height: 20px;
+}
+	</style>
+</head>
+
+<body>
+	<div id="target"><handle id="handle" move_target="target"/></div>
+</body>
+</rml>
+)";
+
+class CountListener : public EventListener {
+public:
+	void ProcessEvent(Event& /*event*/) override { num_events += 1; }
+
+	int num_events = 0;
+};
+
+TEST_CASE("ElementHandle.HiddenDocument")
+{
+	// A point on the handle, a move on it that starts the drag, and a point far from it where the button is released.
+	static constexpr int handle_x = 150;
+	static constexpr int handle_y = 110;
+	static constexpr int drag_move = 10;
+	static constexpr int release_x = 400;
+	static constexpr int release_y = 400;
+	static constexpr int left_button = 0;
+
+	Context* context = TestsShell::GetContext();
+	ElementDocument* document = context->LoadDocumentFromMemory(document_hidden_handle_rml, "assets/");
+	document->Show();
+	context->Update();
+
+	Element* target = document->GetElementById("target");
+	Element* handle = document->GetElementById("handle");
+	REQUIRE(target);
+	REQUIRE(handle);
+
+	CountListener dragend;
+	handle->AddEventListener(EventId::Dragend, &dragend);
+
+	// Hiding the document ends the drag of its handle: the moves and the release after it leave the target where it was
+	// when the document hid, which is where it shows again.
+	auto hide_move_release_show = [&]() {
+		const Vector2f hidden_offset = target->GetAbsoluteOffset();
+
+		document->Hide();
+		context->ProcessMouseMove(release_x, release_y, 0);
+		context->ProcessMouseButtonUp(left_button, 0);
+		document->Show();
+		context->Update();
+
+		CHECK(target->GetAbsoluteOffset() == hidden_offset);
+	};
+
+	context->ProcessMouseMove(handle_x, handle_y, 0);
+	context->ProcessMouseButtonDown(left_button, 0);
+
+	SUBCASE("Started")
+	{
+		const Vector2f start_offset = target->GetAbsoluteOffset();
+
+		context->ProcessMouseMove(handle_x + drag_move, handle_y + drag_move, 0);
+		context->Update();
+		REQUIRE(target->GetAbsoluteOffset() == start_offset + Vector2f(float(drag_move), float(drag_move)));
+
+		hide_move_release_show();
+		CHECK(dragend.num_events == 1);
+	}
+
+	SUBCASE("Pressed")
+	{
+		hide_move_release_show();
+		CHECK(dragend.num_events == 0);
+	}
+
+	// The handle drags again once the document shows.
+	const Vector2f shown_offset = target->GetAbsoluteOffset();
+	const Vector2f shown_handle = handle->GetAbsoluteOffset() + Vector2f(float(drag_move), float(drag_move));
+
+	context->ProcessMouseMove(int(shown_handle.x), int(shown_handle.y), 0);
+	context->ProcessMouseButtonDown(left_button, 0);
+	context->ProcessMouseMove(int(shown_handle.x) + drag_move, int(shown_handle.y) + drag_move, 0);
+	context->ProcessMouseButtonUp(left_button, 0);
+	context->Update();
+	CHECK(target->GetAbsoluteOffset() == shown_offset + Vector2f(float(drag_move), float(drag_move)));
+
+	handle->RemoveEventListener(EventId::Dragend, &dragend);
 	document->Close();
 	TestsShell::ShutdownShell();
 }

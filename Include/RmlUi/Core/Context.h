@@ -373,6 +373,9 @@ private:
 	bool drag_started;
 	// True if the current drag is a verbose drag (ie, sends ondragover, ondragout, ondragdrop, etc, events).
 	bool drag_verbose;
+	// True while the events that end the drag are sent; a listener hiding the dragged element's document then leaves
+	// the drag to the ending in progress.
+	bool drag_ending;
 	// Used when dragging a cloned object.
 	Element* drag_clone;
 
@@ -444,7 +447,11 @@ private:
 	// Whether the document's 'unload' event is being dispatched.
 	bool IsUnloading(ElementDocument* document) const;
 
+	// Ends the drag of an element of the document, which is being hidden: the drag events no longer reach it.
+	void EndDocumentDrag(ElementDocument* document);
+
 	friend class Rml::Element;
+	friend class Rml::ElementDocument;
 };
 
 } // namespace Rml

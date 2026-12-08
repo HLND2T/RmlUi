@@ -412,12 +412,16 @@ void ElementDocument::Hide()
 	// We should update the document now, so that the (un)focusing will get the correct visibility
 	UpdateDocument();
 
+	// The listeners of the events below may destroy the document.
+	const ObserverPtr<Element> observer = GetObserverPtr();
+
 	DispatchEvent(EventId::Hide, Dictionary());
 
-	if (context)
-	{
+	if (observer && context)
+		context->EndDocumentDrag(this);
+
+	if (observer && context)
 		context->UnfocusDocument(this);
-	}
 }
 
 void ElementDocument::Close()

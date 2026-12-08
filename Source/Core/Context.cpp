@@ -91,6 +91,7 @@ Context::Context(const String& name, RenderManager* render_manager, TextInputHan
 
 	drag_started = false;
 	drag_verbose = false;
+	drag_ending = false;
 	drag_clone = nullptr;
 	drag_hover = nullptr;
 	last_click_element = nullptr;
@@ -405,7 +406,7 @@ bool Context::IsUnloading(ElementDocument* document) const
 
 void Context::EndDocumentDrag(ElementDocument* document)
 {
-	if (!drag || drag->GetOwnerDocument() != document)
+	if (!drag || drag_ending || drag->GetOwnerDocument() != document)
 		return;
 
 	// A drag that has started ends as on the button's release, without the drop: the listeners may remove the dragged
@@ -416,6 +417,8 @@ void Context::EndDocumentDrag(ElementDocument* document)
 		GenerateMouseEventParameters(drag_parameters);
 		GenerateDragEventParameters(drag_parameters);
 
+		drag_ending = true;
+
 		if (drag_hover && drag_verbose)
 		{
 			drag_hover->DispatchEvent(EventId::Dragout, drag_parameters);
@@ -425,6 +428,7 @@ void Context::EndDocumentDrag(ElementDocument* document)
 		if (drag)
 			drag->DispatchEvent(EventId::Dragend, drag_parameters);
 
+		drag_ending = false;
 		ReleaseDragClone();
 	}
 
@@ -827,6 +831,8 @@ bool Context::ProcessMouseButtonUp(int button_index, int key_modifier_state)
 				GenerateDragEventParameters(drag_parameters);
 				GenerateKeyModifierEventParameters(drag_parameters, key_modifier_state);
 
+				drag_ending = true;
+
 				if (drag_hover)
 				{
 					if (drag_verbose)
@@ -843,6 +849,7 @@ bool Context::ProcessMouseButtonUp(int button_index, int key_modifier_state)
 				if (drag)
 					drag->DispatchEvent(EventId::Dragend, drag_parameters);
 
+				drag_ending = false;
 				ReleaseDragClone();
 			}
 

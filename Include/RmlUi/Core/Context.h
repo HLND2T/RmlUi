@@ -373,6 +373,9 @@ private:
 	bool drag_started;
 	// True if the current drag is a verbose drag (ie, sends ondragover, ondragout, ondragdrop, etc, events).
 	bool drag_verbose;
+	// True while the events that end the drag are sent; a listener hiding the dragged element's document then leaves
+	// the drag to the ending in progress.
+	bool drag_ending;
 	// Used when dragging a cloned object.
 	Element* drag_clone;
 

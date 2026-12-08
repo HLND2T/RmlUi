@@ -433,16 +433,32 @@ public:
 	int num_events = 0;
 };
 
+// Hides the document on each event, as a panel closing when its drag ends.
+class HideListener : public CountListener {
+public:
+	explicit HideListener(ElementDocument* document) : document(document) {}
+
+	void ProcessEvent(Event& event) override
+	{
+		CountListener::ProcessEvent(event);
+		document->Hide();
+	}
+
+private:
+	ElementDocument* document;
+};
+
+// A point on the handle of document_hidden_handle_rml, a move on it that starts the drag, and a point far from it where
+// the button is released.
+static constexpr int handle_x = 150;
+static constexpr int handle_y = 110;
+static constexpr int drag_move = 10;
+static constexpr int release_x = 400;
+static constexpr int release_y = 400;
+static constexpr int left_button = 0;
+
 TEST_CASE("ElementHandle.HiddenDocument")
 {
-	// A point on the handle, a move on it that starts the drag, and a point far from it where the button is released.
-	static constexpr int handle_x = 150;
-	static constexpr int handle_y = 110;
-	static constexpr int drag_move = 10;
-	static constexpr int release_x = 400;
-	static constexpr int release_y = 400;
-	static constexpr int left_button = 0;
-
 	Context* context = TestsShell::GetContext();
 	ElementDocument* document = context->LoadDocumentFromMemory(document_hidden_handle_rml, "assets/");
 	document->Show();
@@ -456,14 +472,16 @@ TEST_CASE("ElementHandle.HiddenDocument")
 	CountListener dragend;
 	handle->AddEventListener(EventId::Dragend, &dragend);
 
-	// Hiding the document ends the drag of its handle: the moves and the release after it leave the target where it was
-	// when the document hid, which is where it shows again.
-	auto hide_move_release_show = [&]() {
+	// Hiding the document ends the drag of its handle, with dragend if it had started: the moves and the release after
+	// it leave the target where it was when the document hid, which is where it shows again.
+	auto hide_move_release_show = [&](int num_dragend) {
 		const Vector2f hidden_offset = target->GetAbsoluteOffset();
 
 		document->Hide();
+		CHECK(dragend.num_events == num_dragend);
 		context->ProcessMouseMove(release_x, release_y, 0);
 		context->ProcessMouseButtonUp(left_button, 0);
+		CHECK(dragend.num_events == num_dragend);
 		document->Show();
 		context->Update();
 
@@ -481,14 +499,12 @@ TEST_CASE("ElementHandle.HiddenDocument")
 		context->Update();
 		REQUIRE(target->GetAbsoluteOffset() == start_offset + Vector2f(float(drag_move), float(drag_move)));
 
-		hide_move_release_show();
-		CHECK(dragend.num_events == 1);
+		hide_move_release_show(1);
 	}
 
 	SUBCASE("Pressed")
 	{
-		hide_move_release_show();
-		CHECK(dragend.num_events == 0);
+		hide_move_release_show(0);
 	}
 
 	// The handle drags again once the document shows.
@@ -501,6 +517,45 @@ TEST_CASE("ElementHandle.HiddenDocument")
 	context->ProcessMouseButtonUp(left_button, 0);
 	context->Update();
 	CHECK(target->GetAbsoluteOffset() == shown_offset + Vector2f(float(drag_move), float(drag_move)));
+
+	handle->RemoveEventListener(EventId::Dragend, &dragend);
+	document->Close();
+	TestsShell::ShutdownShell();
+}
+
+TEST_CASE("ElementHandle.HiddenByDragend")
+{
+	Context* context = TestsShell::GetContext();
+	ElementDocument* document = context->LoadDocumentFromMemory(document_hidden_handle_rml, "assets/");
+	document->Show();
+	context->Update();
+
+	Element* handle = document->GetElementById("handle");
+	REQUIRE(handle);
+
+	// A dragend listener hiding the document ends the drag once, however the drag ends.
+	HideListener dragend(document);
+	handle->AddEventListener(EventId::Dragend, &dragend);
+
+	context->ProcessMouseMove(handle_x, handle_y, 0);
+	context->ProcessMouseButtonDown(left_button, 0);
+	context->ProcessMouseMove(handle_x + drag_move, handle_y + drag_move, 0);
+
+	SUBCASE("Release")
+	{
+		context->ProcessMouseButtonUp(left_button, 0);
+		CHECK(dragend.num_events == 1);
+	}
+
+	SUBCASE("Hide")
+	{
+		document->Hide();
+		CHECK(dragend.num_events == 1);
+		context->ProcessMouseButtonUp(left_button, 0);
+		CHECK(dragend.num_events == 1);
+	}
+
+	CHECK(!document->IsVisible());
 
 	handle->RemoveEventListener(EventId::Dragend, &dragend);
 	document->Close();

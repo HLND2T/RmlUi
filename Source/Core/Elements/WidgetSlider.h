@@ -53,6 +53,10 @@ public:
 	/// Formats the slider's elements.
 	void FormatElements();
 
+	/// Gives the slider's elements the disabled state of its parent: set while the parent is disabled, cleared once it
+	/// is enabled again.
+	void UpdateDisabled();
+
 private:
 	/// Lays out and resizes the slider's internal elements.
 	/// @param[in] containing_block The padded box containing the slider. This is used to resolve relative properties.

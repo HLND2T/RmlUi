@@ -59,6 +59,10 @@ bool InputTypeRange::OnAttributeChange(const ElementAttributes& changed_attribut
 	if (it_value != changed_attributes.end())
 		widget->SetValue(it_value->second.Get(0.0f));
 
+	// The slider's elements follow the input's disabled state as it changes, not only when they are next formatted.
+	if (changed_attributes.find("disabled") != changed_attributes.end())
+		widget->UpdateDisabled();
+
 	return !dirty_layout;
 }
 

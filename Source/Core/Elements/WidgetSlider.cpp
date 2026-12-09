@@ -295,15 +295,18 @@ void WidgetSlider::FormatElements(const Vector2f containing_block, float slider_
 	FormatBar();
 	FormatProgress();
 
-	if (parent->IsDisabled())
-	{
-		// Propagate disabled state to child elements
-		bar->SetPseudoClass("disabled", true);
-		track->SetPseudoClass("disabled", true);
-		progress->SetPseudoClass("disabled", true);
-		arrows[0]->SetPseudoClass("disabled", true);
-		arrows[1]->SetPseudoClass("disabled", true);
-	}
+	UpdateDisabled();
+}
+
+void WidgetSlider::UpdateDisabled()
+{
+	const bool disabled = parent->IsDisabled();
+
+	bar->SetPseudoClass("disabled", disabled);
+	track->SetPseudoClass("disabled", disabled);
+	progress->SetPseudoClass("disabled", disabled);
+	arrows[0]->SetPseudoClass("disabled", disabled);
+	arrows[1]->SetPseudoClass("disabled", disabled);
 }
 
 void WidgetSlider::FormatBar()

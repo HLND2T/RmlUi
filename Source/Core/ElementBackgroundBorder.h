@@ -31,9 +31,11 @@ private:
 	void EraseBackground(BackgroundType type);
 
 	void GenerateGeometry(Element* element);
+	void ReleaseClipGeometry();
 
 	bool background_dirty = false;
 	bool border_dirty = false;
+	bool clip_geometry_dirty = false;
 
 	StableMap<BackgroundType, Background> backgrounds;
 };

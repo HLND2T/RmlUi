@@ -18,12 +18,6 @@ void ElementBackgroundBorder::Render(Element* element)
 {
 	if (background_dirty || border_dirty)
 	{
-		for (auto& background : backgrounds)
-		{
-			if (background.first != BackgroundType::BackgroundBorder)
-				background.second.geometry.Release();
-		}
-
 		GenerateGeometry(element);
 
 		background_dirty = false;
@@ -45,11 +39,13 @@ void ElementBackgroundBorder::Render(Element* element)
 void ElementBackgroundBorder::DirtyBackground()
 {
 	background_dirty = true;
+	clip_geometry_dirty = true;
 }
 
 void ElementBackgroundBorder::DirtyBorder()
 {
 	border_dirty = true;
+	clip_geometry_dirty = true;
 }
 
 Geometry* ElementBackgroundBorder::GetClipGeometry(Element* element, BoxArea clip_area)
@@ -61,6 +57,13 @@ Geometry* ElementBackgroundBorder::GetClipGeometry(Element* element, BoxArea cli
 	case Rml::BoxArea::Padding: type = BackgroundType::ClipPadding; break;
 	case Rml::BoxArea::Content: type = BackgroundType::ClipContent; break;
 	default: RMLUI_ERROR; return nullptr;
+	}
+
+	// The clip geometry can be requested before the background is rendered, such as by the element's own backdrop filter.
+	if (clip_geometry_dirty)
+	{
+		ReleaseClipGeometry();
+		clip_geometry_dirty = false;
 	}
 
 	RenderManager* render_manager = element->GetRenderManager();
@@ -96,6 +99,15 @@ ElementBackgroundBorder::Background& ElementBackgroundBorder::GetOrCreateBackgro
 void ElementBackgroundBorder::EraseBackground(BackgroundType type)
 {
 	backgrounds.erase(type);
+}
+
+void ElementBackgroundBorder::ReleaseClipGeometry()
+{
+	for (BackgroundType type : {BackgroundType::ClipBorder, BackgroundType::ClipPadding, BackgroundType::ClipContent})
+	{
+		if (Background* background = GetBackground(type))
+			background->geometry.Release();
+	}
 }
 
 void ElementBackgroundBorder::GenerateGeometry(Element* element)

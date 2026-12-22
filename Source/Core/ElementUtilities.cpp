@@ -149,6 +149,7 @@ bool ElementUtilities::GetClippingRegion(Element* element, Rectanglei& out_clip_
 				(clip_always || force_clip_current_element || clipping_element->GetClientWidth() < clipping_element->GetScrollWidth() - 0.5f ||
 					clipping_element->GetClientHeight() < clipping_element->GetScrollHeight() - 0.5f);
 			bool disable_scissor_clipping = false;
+			bool is_empty_clip_area = false;
 
 			if (out_clip_mask_list)
 			{
@@ -166,12 +167,15 @@ bool ElementUtilities::GetClippingRegion(Element* element, Rectanglei& out_clip_
 					const Vector2f absolute_offset = clipping_element->GetAbsoluteOffset(BoxArea::Border).Round();
 					if (*clip_geometry)
 						out_clip_mask_list->push_back(ClipMaskGeometry{clip_operation, clip_geometry, absolute_offset, transform});
+					else
+						is_empty_clip_area = true;
 				}
 
 				// If we only have border-radius then we add this element to the scissor region as well as the clip mask. This may help with e.g.
 				// culling text render calls. However, when we have a transform, the element cannot be added to the scissor region since its geometry
-				// may be projected entirely elsewhere.
-				if (transform)
+				// may be projected entirely elsewhere. An empty area has no geometry to use as a clip mask, but stays empty under any
+				// transform, so then we let the scissor region clip everything.
+				if (transform && !is_empty_clip_area)
 					disable_scissor_clipping = true;
 			}
 

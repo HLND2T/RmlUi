@@ -242,6 +242,9 @@ void ElementEffects::RenderEffects(RenderStage render_stage)
 			filter.filter->ExtendInkOverflow(element, filter_region);
 		Math::ExpandToPixelGrid(filter_region);
 		render_manager->SetScissorRegion(Rectanglei(filter_region));
+
+		// The clip mask still belongs to whatever was rendered before this element, it should not clip the backdrop.
+		render_manager->DisableClipMask();
 	};
 
 	if (render_stage == RenderStage::Enter)

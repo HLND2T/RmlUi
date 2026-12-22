@@ -243,7 +243,7 @@ void ElementEffects::RenderEffects(RenderStage render_stage)
 		Math::ExpandToPixelGrid(filter_region);
 		render_manager->SetScissorRegion(Rectanglei(filter_region));
 
-		// The clip mask still belongs to whatever was rendered before this element, it should not clip the backdrop.
+		// The clip mask still belongs to whatever was rendered before this element, and must not clip the backdrop.
 		render_manager->DisableClipMask();
 	};
 

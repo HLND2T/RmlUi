@@ -161,14 +161,25 @@ void RenderManager::ApplyClipMask(const ClipMaskGeometryList& clip_elements)
 	if (clip_mask_enabled)
 	{
 		const Matrix4f initial_transform = state.transform;
+		bool has_rendered_clip_mask = false;
 
 		for (const ClipMaskGeometry& element_clip : clip_elements)
 		{
 			RMLUI_ASSERT(element_clip.geometry->render_manager == this);
 			SetTransform(element_clip.transform);
 			if (CompiledGeometryHandle handle = GetCompiledGeometryHandle(element_clip.geometry->resource_handle))
-				render_interface->RenderToClipMask(element_clip.operation, handle, element_clip.absolute_offset);
+			{
+				// If the geometry that should have set the mask failed to compile, do not intersect with a previous, unrelated mask.
+				const bool intersects_previous_mask = (element_clip.operation == ClipMaskOperation::Intersect && !has_rendered_clip_mask);
+				const ClipMaskOperation operation = (intersects_previous_mask ? ClipMaskOperation::Set : element_clip.operation);
+				render_interface->RenderToClipMask(operation, handle, element_clip.absolute_offset);
+				has_rendered_clip_mask = true;
+			}
 		}
+
+		// Without any new geometry the clip mask still holds a previous, unrelated mask.
+		if (!has_rendered_clip_mask)
+			render_interface->EnableClipMask(false);
 
 		// Apply the initially set transform in case it was changed.
 		SetTransform(&initial_transform);

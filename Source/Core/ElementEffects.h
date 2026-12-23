@@ -5,6 +5,10 @@
 
 namespace Rml {
 
+namespace Style {
+	class ComputedValues;
+}
+
 class Decorator;
 class Element;
 class Filter;
@@ -17,7 +21,7 @@ enum class RenderStage { Enter, Decoration, Exit };
 
 class ElementEffects {
 public:
-	ElementEffects(Element* element);
+	ElementEffects(Element* element, Style::ComputedValues& computed_values);
 	~ElementEffects();
 
 	void InstanceEffects();
@@ -49,6 +53,7 @@ private:
 	using FilterEntryList = Vector<FilterEntry>;
 
 	Element* element;
+	Style::ComputedValues& computed_values;
 
 	// The list of decorators and filters used by this element.
 	DecoratorEntryList decorators;

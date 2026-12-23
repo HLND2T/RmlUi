@@ -153,3 +153,73 @@ TEST_CASE("filter")
 
 	TestsShell::ShutdownShell();
 }
+
+namespace {
+
+// Records the scissor region of each composite.
+class CompositeRenderInterface : public TestsRenderInterface {
+public:
+	void SetScissorRegion(Rectanglei region) override { scissor_region = region; }
+
+	LayerHandle PushLayer() override { return ++top_layer; }
+	void PopLayer() override { --top_layer; }
+	void CompositeLayers(LayerHandle /*source*/, LayerHandle /*destination*/, BlendMode /*blend_mode*/,
+		Span<const CompiledFilterHandle> /*filters*/) override
+	{
+		composite_regions.push_back(scissor_region);
+	}
+
+	Vector<Rectanglei> composite_regions;
+
+private:
+	Rectanglei scissor_region;
+	LayerHandle top_layer = 0;
+};
+
+} // namespace
+
+static const String document_backdrop_drop_shadow_rml = R"(
+<rml>
+<head>
+	<style>
+		body { width: 800px; height: 600px; }
+		div { display: block; position: absolute; left: 100px; top: 200px; width: 50px; height: 60px; }
+		#shadow { backdrop-filter: drop-shadow(#f00 10px -4px 0px); }
+	</style>
+</head>
+
+<body>
+<div id="shadow"/>
+</body>
+</rml>
+)";
+
+TEST_CASE("filter.backdrop_drop_shadow")
+{
+	// The shadow inside the element is cast by the backdrop on the side opposite to its offset, which must be read too.
+	CompositeRenderInterface render_interface;
+
+	Context* context = TestsShell::GetContext(true, &render_interface);
+	REQUIRE(context);
+
+	ElementDocument* document = context->LoadDocumentFromMemory(document_backdrop_drop_shadow_rml);
+	REQUIRE(document);
+	document->Show();
+
+	context->Update();
+	context->Render();
+
+	REQUIRE(render_interface.composite_regions.size() == 2);
+
+	const Rectanglei read_region = render_interface.composite_regions[0];
+	CHECK(read_region.Left() <= 90);
+	CHECK(read_region.Top() <= 200);
+	CHECK(read_region.Right() >= 150);
+	CHECK(read_region.Bottom() >= 264);
+
+	CHECK(render_interface.composite_regions[1] == Rectanglei::FromPositionSize({100, 200}, {50, 60}));
+
+	document->Close();
+
+	TestsShell::ShutdownShell();
+}

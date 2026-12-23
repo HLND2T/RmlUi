@@ -5,6 +5,10 @@
 
 namespace Rml {
 
+namespace Style {
+	class ComputedValues;
+}
+
 class Decorator;
 class Element;
 class Filter;

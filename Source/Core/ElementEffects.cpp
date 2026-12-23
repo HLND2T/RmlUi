@@ -15,7 +15,7 @@ namespace Rml {
 // into their colors, but the layer that a mask image applies to already contains it.
 class ScopedOpaqueElement : NonCopyMoveable {
 public:
-	explicit ScopedOpaqueElement(ComputedValues& computed_values) : computed_values(computed_values), opacity(computed_values.opacity())
+	explicit ScopedOpaqueElement(ComputedValues& _computed_values) : computed_values(_computed_values), opacity(_computed_values.opacity())
 	{
 		computed_values.opacity(1.f);
 	}
@@ -256,10 +256,17 @@ void ElementEffects::RenderEffects(RenderStage render_stage)
 	auto ApplyScissorRegionForBackdrop = [this, &render_manager]() {
 		// Set the scissor region for backdrop drawing, which covers the element's border box plus any area we may need
 		// to read from, such as any blur radius.
-		Rectanglef filter_region = Rectanglef::MakeInvalid();
-		ElementUtilities::GetBoundingBox(filter_region, element, BoxArea::Border);
+		Rectanglef border_region = Rectanglef::MakeInvalid();
+		ElementUtilities::GetBoundingBox(border_region, element, BoxArea::Border);
+		Rectanglef ink_region = border_region;
 		for (const auto& filter : backdrop_filters)
-			filter.filter->ExtendInkOverflow(element, filter_region);
+			filter.filter->ExtendInkOverflow(element, ink_region);
+
+		// The ink overflow tells how far the filters draw from the element. The part of the backdrop that ends up inside the
+		// element, such as by the offset of a drop shadow, lies as far away on the opposite side.
+		const Vector2f overflow_top_left = border_region.TopLeft() - ink_region.TopLeft();
+		const Vector2f overflow_bottom_right = ink_region.BottomRight() - border_region.BottomRight();
+		Rectanglef filter_region = border_region.Extend(Math::Max(overflow_top_left, overflow_bottom_right));
 		Math::ExpandToPixelGrid(filter_region);
 		render_manager->SetScissorRegion(Rectanglei(filter_region));
 
@@ -320,12 +327,14 @@ void ElementEffects::RenderEffects(RenderStage render_stage)
 			{
 				render_manager->PushLayer();
 
-				ScopedOpaqueElement opaque_element(computed_values);
-				for (int i = (int)mask_images.size() - 1; i >= 0; i--)
 				{
-					DecoratorEntry& mask_image = mask_images[i];
-					if (mask_image.decorator_data)
-						mask_image.decorator->RenderElement(element, mask_image.decorator_data);
+					ScopedOpaqueElement opaque_element(computed_values);
+					for (int i = (int)mask_images.size() - 1; i >= 0; i--)
+					{
+						DecoratorEntry& mask_image = mask_images[i];
+						if (mask_image.decorator_data)
+							mask_image.decorator->RenderElement(element, mask_image.decorator_data);
+					}
 				}
 				mask_image_filter = render_manager->SaveLayerAsMaskImage();
 				mask_image_filter.AddHandleTo(filter_handles);

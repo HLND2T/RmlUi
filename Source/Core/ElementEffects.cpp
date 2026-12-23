@@ -11,7 +11,22 @@
 
 namespace Rml {
 
-ElementEffects::ElementEffects(Element* _element) : element(_element) {}
+// Lets decorators see their element without its opacity, for as long as this object lives. Decorators multiply the opacity
+// into their colors, but the layer that a mask image applies to already contains it.
+class ScopedOpaqueElement : NonCopyMoveable {
+public:
+	explicit ScopedOpaqueElement(ComputedValues& computed_values) : computed_values(computed_values), opacity(computed_values.opacity())
+	{
+		computed_values.opacity(1.f);
+	}
+	~ScopedOpaqueElement() { computed_values.opacity(opacity); }
+
+private:
+	ComputedValues& computed_values;
+	const float opacity;
+};
+
+ElementEffects::ElementEffects(Element* _element, ComputedValues& _computed_values) : element(_element), computed_values(_computed_values) {}
 
 ElementEffects::~ElementEffects()
 {
@@ -131,9 +146,8 @@ void ElementEffects::ReloadEffectsData()
 		effects_data_dirty = false;
 
 		bool decorator_data_failed = false;
-		for (DecoratorEntryList* list : {&decorators, &mask_images})
-		{
-			for (DecoratorEntry& decorator : *list)
+		auto GenerateDecoratorData = [this, &decorator_data_failed](DecoratorEntryList& list) {
+			for (DecoratorEntry& decorator : list)
 			{
 				const DecoratorDataHandle old_data = decorator.decorator_data;
 
@@ -145,6 +159,12 @@ void ElementEffects::ReloadEffectsData()
 				if (old_data)
 					decorator.decorator->ReleaseElementData(old_data);
 			}
+		};
+
+		GenerateDecoratorData(decorators);
+		{
+			ScopedOpaqueElement opaque_element(computed_values);
+			GenerateDecoratorData(mask_images);
 		}
 
 		if (decorator_data_failed)
@@ -300,6 +320,7 @@ void ElementEffects::RenderEffects(RenderStage render_stage)
 			{
 				render_manager->PushLayer();
 
+				ScopedOpaqueElement opaque_element(computed_values);
 				for (int i = (int)mask_images.size() - 1; i >= 0; i--)
 				{
 					DecoratorEntry& mask_image = mask_images[i];

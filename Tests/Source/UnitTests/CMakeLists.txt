@@ -24,6 +24,7 @@ add_executable(${TARGET_NAME}
 	Layout.cpp
 	Localization.cpp
 	main.cpp
+	MaskImage.cpp
 	Math.cpp
 	MediaQuery.cpp
 	Navigation.cpp
